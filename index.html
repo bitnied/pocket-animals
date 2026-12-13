@@ -112,13 +112,13 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":21492544,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":21567712,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
-const POCKET_ANIMALS_VERSION = "1.9";
-const POCKET_ANIMALS_SHA = "e9382924f188e230c3162cfff1347620f0e194afe63bb23d7cb5c29105ead0fe";
+const POCKET_ANIMALS_VERSION = "1.10";
+const POCKET_ANIMALS_SHA = "e8c3f9e0609b58e3e1e3db79ae8a92489c752c502e0eab5dfbc47c993f366ea8";
 const POCKET_ANIMALS_WASM_SHA = "99962b29677e42f3";
-const partesDoJogo = [["477be256c207d2a1c69c673adad33ebc5cf48b25e087d32587c1746b7f0e2bc9.zbin", 1450311, 3145728], ["7a7d4d0857baf122d1786f5a9256b816d465de6391a6b12fba187d1cf8e142a4.zbin", 2543406, 3145728], ["a12dd21558bb1820bf7552073c3de349d6a05f9b71a030987ab736648d9b852d.zbin", 2817312, 3145728], ["fe2afbb14e374ce830865db63dd8be0724ba6bc458d6b7637f21eba5dd510e13.zbin", 2822530, 3145728], ["bfbf3b61e9f22251121e8f8ff98488b94ff6dd7f151450f628ac2b5aa797c6ed.zbin", 2576342, 3145728], ["3abdb8b1bf853f5463a28928e474bdd504db3b5ced218b1c4ea9d3d9ced9caa7.zbin", 2828794, 3145728], ["de579c8916a6bf50ee878c340cf47dd9094f3628534ad46bee7b8630dc498f1e.zbin", 2418401, 2618176]];
+const partesDoJogo = [["5da5ab50f6f9502de0214c1d066b10d7a4ab46315bd9b84e48d2a75666673e07.zbin", 1450311, 3145728], ["7a7d4d0857baf122d1786f5a9256b816d465de6391a6b12fba187d1cf8e142a4.zbin", 2543406, 3145728], ["a12dd21558bb1820bf7552073c3de349d6a05f9b71a030987ab736648d9b852d.zbin", 2817312, 3145728], ["fe2afbb14e374ce830865db63dd8be0724ba6bc458d6b7637f21eba5dd510e13.zbin", 2822530, 3145728], ["bfbf3b61e9f22251121e8f8ff98488b94ff6dd7f151450f628ac2b5aa797c6ed.zbin", 2576342, 3145728], ["3abdb8b1bf853f5463a28928e474bdd504db3b5ced218b1c4ea9d3d9ced9caa7.zbin", 2828794, 3145728], ["025c818eb08e1317d1ff5b3193aceacfdf5e95708426979deb01478cd5d5836c.zbin", 2489968, 2693344]];
 // Carrega os blocos comprimidos (.zbin) em paralelo com Cache Storage e cache do WASM.
 const PA_CACHE_NAME = "pocket-animals-cache-v2";
 const PA_CONCURRENCY = 4;
