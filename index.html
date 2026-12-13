@@ -106,33 +106,260 @@ body {
 		<div id="status">
 			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="index.png" alt="">
 			<progress id="status-progress"></progress>
+			<div id="status-detail" style="position:absolute;left:0;right:0;bottom:4.5%;text-align:center;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;color:#cfd8e3;letter-spacing:0.02em;"></div>
 			<div id="status-notice"></div>
 		</div>
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":22538052,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":22543896,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
-const partesDoJogo = [["82ef8375157cab4c7dd25051f597a251d640f30d3ab73d9014d26576e4f94575.bin", 3145728], ["ada6ae24e45235c28c1f7557b008d8530e155df95b810a2f64b1d3a5d87fb44b.bin", 3145728], ["51725fba294df1719e61982d980d203e0e6b12d29d00615a98ad14666ab1958b.bin", 3145728], ["6a173dfa79ea6e6c27e923c6590a4f02a7fc1dadeca78061306836aa519b6ae4.bin", 3145728], ["b04010943a9322867172e423275f3ec787cffec67164c54625be973305813ba5.bin", 3145728], ["3023d757623025ea57e16de2f9eae634c3b53bb6dab6857ea439d05d3c6ef812.bin", 3145728], ["639f24ff9bc34a3db27db63ef22b5429e2db9a6b079917bea5050fe6d5164f33.bin", 3145728], ["dddd22a65eb0442644da12cf6de869989bd794dc21af7dcdd2c7e97c382583f5.bin", 517956]];
-// Recebe a mesma exportação testada localmente em blocos estáticos.
-async function iniciarPocketAnimals({ onProgress }) {
-	const size = GODOT_CONFIG.fileSizes["index.pck"];
-	const pack = new Uint8Array(size);
-	async function carregarPartes() {
-		let offset = 0;
-		for (const [name, length] of partesDoJogo) {
-			const response = await fetch(name);
-			if (!response.ok) throw new Error("Falha ao carregar o jogo. Recarregue a página.");
-			const data = new Uint8Array(await response.arrayBuffer());
-			if (data.length !== length) throw new Error("O download do jogo ficou incompleto.");
-			pack.set(data, offset);
-			offset += length;
-			onProgress(offset, size);
-		}
-		if (offset !== size) throw new Error("O pacote do jogo está incompleto.");
+const POCKET_ANIMALS_VERSION = "1.5";
+const POCKET_ANIMALS_SHA = "d28de24182c9d6dc9e03433b25121983143693deff5879b4a976fd640d8621fd";
+const POCKET_ANIMALS_WASM_SHA = "99962b29677e42f3";
+const partesDoJogo = [["edb5a9de6f6754ade4be8b8cd1c0d42797015efa3c1233738d0b8d218a321a79.zbin", 1968956, 3145728], ["3498d0a59acff0f620f3debfacb0105dd55310a1e84f866a298876ada5015893.zbin", 1887580, 3145728], ["a93c20c0e837418c3fa2fa3f78b4b70d739e86a17c2a9346d96e63d9b7e9ccb9.zbin", 2843047, 3145728], ["f14ad73490e84fa14b7ec2c3607690527734ffa07165dad7f60d9afa43f36bd2.zbin", 2803342, 3145728], ["59604ec989795cf928c57b6376673432ad6ef7c757e04355c8ceb7f65a42ff2c.zbin", 2573007, 3145728], ["c4c3bbea6cd4d5831b3da5b0f02a13eb345e7844f65c13d02e98ba9929923bf1.zbin", 2826643, 3145728], ["4d64fee66ea38c0759f3d8d76bc0221b24e18a01107740e13d2287e45ff35cc6.zbin", 2899342, 3145728], ["0ff01cd9d832a10f91838788292c84f68a8e87a26f855e05a9cce9656b511ee0.zbin", 460995, 523800]];
+// Carrega os blocos comprimidos (.zbin) em paralelo com Cache Storage e cache do WASM.
+const PA_CACHE_NAME = "pocket-animals-cache-v2";
+const PA_CONCURRENCY = 4;
+
+window.POCKET_ANIMALS_VERSION = POCKET_ANIMALS_VERSION;
+window.POCKET_ANIMALS_SHA = POCKET_ANIMALS_SHA;
+window.POCKET_ANIMALS_BUILD = POCKET_ANIMALS_SHA.slice(0, 7);
+window.POCKET_ANIMALS_UPDATE_STATE = "idle";
+
+function paSetDetail(text) {
+	const el = document.getElementById("status-detail");
+	if (el) el.textContent = text;
+}
+
+async function paOpenCache() {
+	if (!("caches" in window)) return null;
+	try {
+		return await caches.open(PA_CACHE_NAME);
+	} catch (_) {
+		return null;
 	}
-	await Promise.all([engine.init(GODOT_CONFIG.executable), carregarPartes()]);
+}
+
+async function paReadStream(response, onBytes) {
+	if (!response.body || !response.body.getReader) {
+		const buf = new Uint8Array(await response.arrayBuffer());
+		onBytes(buf.length);
+		return buf;
+	}
+	const reader = response.body.getReader();
+	const chunks = [];
+	let total = 0;
+	while (true) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		chunks.push(value);
+		total += value.byteLength;
+		onBytes(value.byteLength);
+	}
+	const out = new Uint8Array(total);
+	let pos = 0;
+	for (const chunk of chunks) {
+		out.set(chunk, pos);
+		pos += chunk.byteLength;
+	}
+	return out;
+}
+
+async function paGunzip(bytes) {
+	if (typeof DecompressionStream === "undefined") {
+		throw new Error("Seu navegador não suporta descompressão gzip. Atualize o sistema.");
+	}
+	const stream = new Response(bytes).body.pipeThrough(new DecompressionStream("gzip"));
+	return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function paCheckRemoteSha() {
+	const resp = await fetch("versao.txt?t=" + Date.now(), { cache: "no-store" });
+	if (!resp.ok) throw new Error("HTTP " + resp.status);
+	return (await resp.text()).trim();
+}
+
+async function paSilentUpdateCheck() {
+	try {
+		const remote = await paCheckRemoteSha();
+		if (remote && remote !== POCKET_ANIMALS_SHA) {
+			window.POCKET_ANIMALS_UPDATE_STATE = "available";
+		}
+	} catch (_) {
+		// Offline ou indisponível: segue com a versão em cache.
+	}
+}
+
+window.atualizarPocketAnimals = async function () {
+	if (window.POCKET_ANIMALS_UPDATE_STATE === "checking" || window.POCKET_ANIMALS_UPDATE_STATE === "reloading") {
+		return window.POCKET_ANIMALS_UPDATE_STATE;
+	}
+	window.POCKET_ANIMALS_UPDATE_STATE = "checking";
+	try {
+		const remote = await paCheckRemoteSha();
+		if (remote && remote === POCKET_ANIMALS_SHA) {
+			window.POCKET_ANIMALS_UPDATE_STATE = "up_to_date";
+			return "up_to_date";
+		}
+		window.POCKET_ANIMALS_UPDATE_STATE = "reloading";
+		const cache = await paOpenCache();
+		if (cache) {
+			const keys = await cache.keys();
+			const keepWasm = new URL("wasm-" + POCKET_ANIMALS_WASM_SHA, window.location.href).href;
+			await Promise.all(
+				keys.filter((req) => req.url !== keepWasm).map((req) => cache.delete(req))
+			);
+		}
+		const tag = (remote ? remote.slice(0, 8) : Date.now().toString(36));
+		const target = window.location.pathname + "?v=" + encodeURIComponent(tag);
+		window.location.replace(target);
+		return "reloading";
+	} catch (_) {
+		window.POCKET_ANIMALS_UPDATE_STATE = "offline";
+		return "offline";
+	}
+};
+
+async function iniciarPocketAnimals({ onProgress }) {
+	const rawTotal = GODOT_CONFIG.fileSizes["index.pck"];
+	const wasmRawTotal = GODOT_CONFIG.fileSizes["index.wasm"] || 0;
+	const pckWireTotal = partesDoJogo.reduce((acc, part) => acc + part[1], 0);
+	const wasmWireEst = Math.round(wasmRawTotal * 0.26);
+	const grandTotal = pckWireTotal + wasmWireEst;
+	let loadedBytes = 0;
+	let cacheHits = 0;
+
+	function reportProgress(delta) {
+		loadedBytes = Math.min(grandTotal, loadedBytes + delta);
+		onProgress(loadedBytes, grandTotal);
+		const pct = grandTotal > 0 ? Math.min(99, Math.round((loadedBytes / grandTotal) * 100)) : 0;
+		const label = cacheHits === partesDoJogo.length + 1
+			? `v${POCKET_ANIMALS_VERSION} (${window.POCKET_ANIMALS_BUILD}) · Abrindo do cache...`
+			: `v${POCKET_ANIMALS_VERSION} (${window.POCKET_ANIMALS_BUILD}) · ${pct}%`;
+		paSetDetail(label);
+	}
+
+	paSetDetail(`v${POCKET_ANIMALS_VERSION} (${window.POCKET_ANIMALS_BUILD}) · Iniciando...`);
+	const cache = await paOpenCache();
+	const wasmCacheKey = "wasm-" + POCKET_ANIMALS_WASM_SHA;
+
+	// Intercepta apenas index.wasm para servir/salvar do Cache Storage.
+	const origFetch = window.fetch.bind(window);
+	const wasmUrl = new URL(GODOT_CONFIG.executable + ".wasm", window.location.href).href;
+	window.fetch = async function (input, init) {
+		const url = new URL(typeof input === "string" ? input : input.url, window.location.href).href;
+		if (url !== wasmUrl) {
+			return origFetch(input, init);
+		}
+		if (cache) {
+			const cached = await cache.match(wasmCacheKey);
+			if (cached) {
+				cacheHits += 1;
+				reportProgress(wasmWireEst);
+				return cached;
+			}
+		}
+		const resp = await origFetch(input, init);
+		if (!resp.ok) return resp;
+		const bytes = await paReadStream(resp, (n) => {
+			// Aproximação proporcional pois resp.body já vem descomprimido pelo browser.
+			const scaled = wasmRawTotal > 0 ? (n / wasmRawTotal) * wasmWireEst : n;
+			reportProgress(scaled);
+		});
+		const clean = new Response(bytes, { headers: { "content-type": "application/wasm" } });
+		if (cache) {
+			cache.put(wasmCacheKey, clean.clone()).catch(() => {});
+		}
+		return clean;
+	};
+
+	const pack = new Uint8Array(rawTotal);
+	const offsets = [];
+	let cur = 0;
+	for (const part of partesDoJogo) {
+		offsets.push(cur);
+		cur += part[2];
+	}
+
+	async function loadPart(index) {
+		const [name, gzLen, rawLen] = partesDoJogo[index];
+		let rawBytes = null;
+		if (cache) {
+			const cached = await cache.match(name);
+			if (cached) {
+				try {
+					const buf = new Uint8Array(await cached.arrayBuffer());
+					if (buf.length === gzLen) {
+						const decoded = await paGunzip(buf);
+						if (decoded.length === rawLen) {
+							rawBytes = decoded;
+							cacheHits += 1;
+							reportProgress(gzLen);
+						}
+					}
+				} catch (_) {
+					// Cache corrompido: apaga e baixa novamente da rede.
+				}
+				if (!rawBytes) {
+					await cache.delete(name).catch(() => {});
+				}
+			}
+		}
+		if (!rawBytes) {
+			const resp = await origFetch(name);
+			if (!resp.ok) throw new Error("Falha ao carregar o jogo. Recarregue a página.");
+			const gzBytes = await paReadStream(resp, (n) => reportProgress(n));
+			if (gzBytes.length !== gzLen) throw new Error("O download do jogo ficou incompleto.");
+			rawBytes = await paGunzip(gzBytes);
+			if (rawBytes.length !== rawLen) throw new Error("O pacote descomprimido ficou incompleto.");
+			if (cache) {
+				cache.put(name, new Response(gzBytes, {
+					headers: { "content-type": "application/octet-stream" },
+				})).catch(() => {});
+			}
+		}
+		pack.set(rawBytes, offsets[index]);
+	}
+
+	async function carregarPartes() {
+		let next = 0;
+		async function worker() {
+			while (next < partesDoJogo.length) {
+				const i = next++;
+				await loadPart(i);
+			}
+		}
+		const workers = [];
+		const count = Math.min(PA_CONCURRENCY, partesDoJogo.length);
+		for (let w = 0; w < count; w++) {
+			workers.push(worker());
+		}
+		await Promise.all(workers);
+	}
+
+	try {
+		await Promise.all([engine.init(GODOT_CONFIG.executable), carregarPartes()]);
+	} finally {
+		window.fetch = origFetch;
+	}
+
+	onProgress(grandTotal, grandTotal);
+	paSetDetail(`v${POCKET_ANIMALS_VERSION} (${window.POCKET_ANIMALS_BUILD}) · Iniciando jogo...`);
+
+	// Remove blocos antigos do Cache Storage em segundo plano.
+	if (cache) {
+		const keep = new Set(partesDoJogo.map((p) => new URL(p[0], window.location.href).href));
+		keep.add(new URL(wasmCacheKey, window.location.href).href);
+		cache.keys().then((keys) => {
+			for (const req of keys) {
+				if (!keep.has(req.url)) cache.delete(req);
+			}
+		}).catch(() => {});
+	}
+
+	paSilentUpdateCheck();
 	engine.copyToFS("index.pck", pack);
 	return engine.start({ args: ["--main-pack", "index.pck", ...GODOT_CONFIG.args] });
 }
