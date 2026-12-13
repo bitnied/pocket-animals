@@ -112,16 +112,103 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":21492192,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":21492544,"index.wasm":37685705},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
-const POCKET_ANIMALS_VERSION = "1.8";
-const POCKET_ANIMALS_SHA = "2b8aa07f38e27da086e965e9b3cfa72e5cb3922045f2a28328e654ca42f51b3d";
+const POCKET_ANIMALS_VERSION = "1.9";
+const POCKET_ANIMALS_SHA = "e9382924f188e230c3162cfff1347620f0e194afe63bb23d7cb5c29105ead0fe";
 const POCKET_ANIMALS_WASM_SHA = "99962b29677e42f3";
-const partesDoJogo = [["982ab3ad554846a946f6fc611d5ef1047649d6100883de806b9256ecd6d7c5f5.zbin", 1450312, 3145728], ["7a7d4d0857baf122d1786f5a9256b816d465de6391a6b12fba187d1cf8e142a4.zbin", 2543406, 3145728], ["a12dd21558bb1820bf7552073c3de349d6a05f9b71a030987ab736648d9b852d.zbin", 2817312, 3145728], ["fe2afbb14e374ce830865db63dd8be0724ba6bc458d6b7637f21eba5dd510e13.zbin", 2822530, 3145728], ["bfbf3b61e9f22251121e8f8ff98488b94ff6dd7f151450f628ac2b5aa797c6ed.zbin", 2576342, 3145728], ["3abdb8b1bf853f5463a28928e474bdd504db3b5ced218b1c4ea9d3d9ced9caa7.zbin", 2828794, 3145728], ["7ff0dbcccbc357c06db9d3efeec0b9d4124a874628891f1fb4706391c3626e43.zbin", 2418088, 2617824]];
+const partesDoJogo = [["477be256c207d2a1c69c673adad33ebc5cf48b25e087d32587c1746b7f0e2bc9.zbin", 1450311, 3145728], ["7a7d4d0857baf122d1786f5a9256b816d465de6391a6b12fba187d1cf8e142a4.zbin", 2543406, 3145728], ["a12dd21558bb1820bf7552073c3de349d6a05f9b71a030987ab736648d9b852d.zbin", 2817312, 3145728], ["fe2afbb14e374ce830865db63dd8be0724ba6bc458d6b7637f21eba5dd510e13.zbin", 2822530, 3145728], ["bfbf3b61e9f22251121e8f8ff98488b94ff6dd7f151450f628ac2b5aa797c6ed.zbin", 2576342, 3145728], ["3abdb8b1bf853f5463a28928e474bdd504db3b5ced218b1c4ea9d3d9ced9caa7.zbin", 2828794, 3145728], ["de579c8916a6bf50ee878c340cf47dd9094f3628534ad46bee7b8630dc498f1e.zbin", 2418401, 2618176]];
 // Carrega os blocos comprimidos (.zbin) em paralelo com Cache Storage e cache do WASM.
 const PA_CACHE_NAME = "pocket-animals-cache-v2";
 const PA_CONCURRENCY = 4;
+
+// Proteção contra atraso progressivo de áudio no Safari/iPadOS e no pool do Godot 4 Web:
+// 1. Garante latencyHint: "interactive" no AudioContext criado pelo Godot.
+// 2. Cancela eventos antigos de AudioParam no worklet de posição para evitar acúmulo infinito.
+// 3. Reativa o AudioContext após suspensões/interrupções e recupera drift elevado de outputLatency.
+(function paInstallWebAudioGuard() {
+	if (window.__paAudioGuardInstalled) return;
+	window.__paAudioGuardInstalled = true;
+
+	const NativeAudioContext = window.AudioContext || window.webkitAudioContext;
+	const NativeAudioWorkletNode = window.AudioWorkletNode;
+	let lastRecoveryAt = 0;
+
+	function attachContextWatchdog(ctx) {
+		window.__paAudioCtx = ctx;
+		const ensureRunning = () => {
+			if (!ctx || ctx.state === "closed" || document.hidden) return;
+			if (ctx.state !== "running") {
+				ctx.resume().catch(() => {});
+			}
+		};
+		window.addEventListener("pointerdown", ensureRunning, { capture: true, passive: true });
+		window.addEventListener("touchstart", ensureRunning, { capture: true, passive: true });
+		window.addEventListener("pageshow", ensureRunning);
+		document.addEventListener("visibilitychange", () => {
+			if (!document.hidden) ensureRunning();
+		});
+		if (typeof ctx.addEventListener === "function") {
+			ctx.addEventListener("statechange", () => {
+				if (!document.hidden && ctx.state === "interrupted") {
+					setTimeout(ensureRunning, 120);
+				}
+			});
+		}
+		// Verifica drift de latência de saída (comum no WebKit após sessões longas).
+		setInterval(() => {
+			if (!ctx || ctx.state !== "running" || document.hidden) return;
+			const now = Date.now();
+			if (now - lastRecoveryAt < 30000) return;
+			const outLat = typeof ctx.outputLatency === "number" && isFinite(ctx.outputLatency) ? ctx.outputLatency : 0;
+			if (outLat > 0.25) {
+				lastRecoveryAt = now;
+				ctx.suspend().then(() => {
+					if (!document.hidden && ctx.state !== "closed") {
+						return ctx.resume();
+					}
+				}).catch(() => {});
+			}
+		}, 12000);
+	}
+
+	if (NativeAudioContext) {
+		const GuardedAudioContext = function (opts) {
+			const merged = Object.assign({ latencyHint: "interactive" }, opts || {});
+			const ctx = new NativeAudioContext(merged);
+			attachContextWatchdog(ctx);
+			return ctx;
+		};
+		GuardedAudioContext.prototype = NativeAudioContext.prototype;
+		Object.setPrototypeOf(GuardedAudioContext, NativeAudioContext);
+		if (window.AudioContext) window.AudioContext = GuardedAudioContext;
+		if (window.webkitAudioContext) window.webkitAudioContext = GuardedAudioContext;
+	}
+
+	if (NativeAudioWorkletNode) {
+		const GuardedWorkletNode = function (context, name, options) {
+			const node = new NativeAudioWorkletNode(context, name, options);
+			if (name === "godot-position-reporting-processor" && node.parameters) {
+				const resetParam = node.parameters.get("reset");
+				if (resetParam && typeof resetParam.setValueAtTime === "function" && typeof resetParam.cancelScheduledValues === "function") {
+					const origSet = resetParam.setValueAtTime.bind(resetParam);
+					const origCancel = resetParam.cancelScheduledValues.bind(resetParam);
+					resetParam.setValueAtTime = function (value, startTime) {
+						if (value >= 0.5) {
+							try { origCancel(0); } catch (_) {}
+						}
+						return origSet(value, startTime);
+					};
+				}
+			}
+			return node;
+		};
+		GuardedWorkletNode.prototype = NativeAudioWorkletNode.prototype;
+		Object.setPrototypeOf(GuardedWorkletNode, NativeAudioWorkletNode);
+		window.AudioWorkletNode = GuardedWorkletNode;
+	}
+})();
 
 window.POCKET_ANIMALS_VERSION = POCKET_ANIMALS_VERSION;
 window.POCKET_ANIMALS_SHA = POCKET_ANIMALS_SHA;
